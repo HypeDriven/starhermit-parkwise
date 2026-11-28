@@ -36,9 +36,6 @@ export function loadSfx(): void {
       if (list.length) banks.set(event, new SoundBank({ clips: list, order: "sequence", bus: BUS[event as Sfx] }));
     });
   }
-  const failed = (e: unknown): void => { console.warn(`audio: ${String(e)}`); };
-  renderMusic().then((c) => { musicClip = c; }, failed);
-  renderAmbience().then((c) => { ambClip = c; }, failed);
 }
 
 /** audio.js playSfx(kind): the event's next clip. */
@@ -104,7 +101,19 @@ export function setPlaying(on: boolean): void {
 }
 
 /** Each frame, once the mixer runs: the rendered loops start. */
+let __bedsStarted = false;
+function startBeds(): void {
+  if (__bedsStarted) return;
+  __bedsStarted = true;
+  void (async () => {
+    const failed = (e: unknown): void => { console.warn(`audio: ${String(e)}`); };
+    renderMusic().then((c) => { musicClip = c; }, failed);
+    renderAmbience().then((c) => { ambClip = c; }, failed);
+  })();
+}
+
 export function update(): void {
+  startBeds();
   if (context.state !== "running" || !playing) return;
   try {
     if (musicClip && !musicVoice) musicVoice = playClip(musicClip, { bus: "music", loop: true });
