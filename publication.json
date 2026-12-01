@@ -12,7 +12,7 @@
     "metadataSource": "starhermit.txt",
     "createdAt": "2026-09-01T07:01:05.305492+00:00",
     "coverArtSource": "manifest",
-    "coverArtUpdatedAt": "2026-11-28T15:45:37.463693+00:00",
+    "coverArtUpdatedAt": "2026-12-01T20:47:34.462251+00:00",
     "submittedByUserId": "2712e04e-461b-4d23-81ae-e40b429128a8",
     "submittedByUsername": "starhermit",
     "hosting": {
@@ -22,9 +22,9 @@
       "pinnedCommitSha": null,
       "deployedCommitSha": null,
       "deployError": null,
-      "deployedAt": "2026-11-28T15:45:37.452299+00:00",
+      "deployedAt": "2026-12-01T20:47:34.449265+00:00",
       "externalLaunchUrl": null,
-      "engineVersion": "1.53.0",
+      "engineVersion": "1.55.0",
       "deployWarning": null
     },
     "description": "Slide cars and trucks along their lanes to open an escape route for the target vehicle.",
@@ -36,19 +36,19 @@
     "links": [],
     "isDisabled": false
   },
-  "publishedAt": "2026-11-28T15:45:37.614Z",
-  "sourceCommit": "aa5c1ef325f6853274c3ec5e42fc25b70b8f0226",
-  "bytesReceived": 1468108,
-  "archiveSha256": "5bff2bc4e995fd828e1366a6f80cff7d6bf54c2c775e3a6f7d1ecf3e575c4e9d",
+  "publishedAt": "2026-12-01T20:47:34.671Z",
+  "sourceCommit": "ebe3ae5cb8bd537afe894b017e4707a1571c1c81",
+  "bytesReceived": 1468032,
+  "archiveSha256": "f92274d07f89e1a8d37644af1481200db471d1977b8ce1a19da36ed0dc72b405",
   "indexSha256": "f49f4244139ef22598d46522dcc53118b58b949fdd0d760ae426c135f5c376f4",
   "result": {
     "clientPublished": true,
     "serverImageLoaded": false,
     "imageDigest": null,
-    "bytesReceived": 1468108,
+    "bytesReceived": 1468032,
     "mode": "replace",
     "filesRemoved": 0,
-    "engineVersion": "1.53.0",
+    "engineVersion": "1.55.0",
     "deployWarning": null
   },
   "liveVerification": {
