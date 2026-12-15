@@ -113,7 +113,8 @@ export function vehicleName(v: Vehicle): string {
   return T(key, { id: v.id });
 }
 export function modeLabel(m: string): string {
-  return T(({ learn: N("Learn"), journey: N("Journey"), daily: N("Daily"), practice: N("Practice"), challenge: N("Challenge"), score: N("Score chase") } as Record<string, string>)[m] ?? m);
+  return T(({ learn: N("Learn"), journey: N("Journey"), daily: N("Daily"), practice: N("Practice"), challenge: N("Challenge"), score: N("Score chase"),
+    relax: N("Relax"), "lot-challenge": N("Challenge catalogue") } as Record<string, string>)[m] ?? m);
 }
 export function kindLabel(k: string): string {
   return T(({ "move-limit": N("move limit"), speed: N("speed"), "no-hint": N("no hints") } as Record<string, string>)[k] ?? k);

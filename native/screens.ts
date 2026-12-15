@@ -43,13 +43,17 @@ import { bindings, requestRebind } from "starhermit:input";
 import * as draw from "starhermit:draw";
 import * as ui from "starhermit:ui";
 import { Content } from "./classic.ts";
+import {
+  catalogueRows, isCatalogue, LOT_COUNT, LOTS_PER_PAGE, lotKey, PAGE_COUNT, PAGES_PER_TIER, TIERS, TIERS_BY_MODE, TIER_SIZE,
+  type CatalogueMode,
+} from "./catalogue.ts";
 import { N, S, T, formatTime, kindLabel, modeLabel, vehicleName } from "./i18n.ts";
 import * as platform from "./platform.ts";
 import * as render from "./render.ts";
 import {
-  MODES, account, app, closeTop, fresh, hudRects, later, leaderboardLine, leaveRound, nextRound, objectiveText,
+  MODES, account, app, catalogueClears, closeTop, continueCatalogue, fresh, hudRects, later, leaderboardLine, leaveRound, nextRound, objectiveText,
   openOverlay, openSetup, pauseGame, personalBest, playing, requestHint, restartRound, resumeGame, selectVehicle, setPage, startChallenge,
-  startDaily, startJourney, startLearn, startPractice, startScore, toModes, toTitle, toggleDrawer, top, undoMove, view, type Overlay,
+  setCataloguePage, startCatalogueLot, startDaily, startJourney, startLearn, startPractice, startScore, toModes, toTitle, toggleDrawer, top, undoMove, view, type Overlay,
 } from "./main.ts";
 
 // ------------------------------------------------------------------ layout
@@ -198,6 +202,10 @@ function titlePage(w: number): void {
   ui.style(__l10nStyle("brand")).id("title-h").label("Parkwise");
   para(T("A rooftop parking puzzle. Slide vehicles along the way they face and open a path so the red car can reach the exit gate."), Math.min(w, 620), "tagline", "tagline");
   button({ id: "btn-play", text: T("Play"), style: "btn-primary", act: () => setPage("modes") });
+  flow("title-catalogues", [
+    { id: "btn-relax", text: T("Relax"), act: () => openSetup("relax") },
+    { id: "btn-challenge-catalogue", text: T("Challenge catalogue"), act: () => openSetup("lot-challenge") },
+  ], w);
   flow("title-row1", [
     { id: "btn-daily", text: T("Daily challenge"), act: startDaily },
     { id: "btn-journey-resume", text: T("Journey"), act: () => startJourney(p.journeyUnlocked) },
@@ -255,6 +263,7 @@ const SETUP_INFO: Record<string, string> = {
 };
 function setupPage(w: number): void {
   const mode = app.setupMode, p = platform.progress();
+  if (isCatalogue(mode)) { cataloguePage(w, mode); return; }
   heading("screen-h2", modeLabel(mode), w, "setup-h");
   para(T(SETUP_INFO[mode] ?? ""), w, "tagline", "setup-info");
   ui.column("setup-list", () => {
@@ -287,17 +296,80 @@ function setupPage(w: number): void {
   button({ id: "btn-setup-back", text: T("Back"), style: "btn-ghost", act: toModes });
 }
 
+function cataloguePage(w: number, mode: CatalogueMode): void {
+  const start = app.cataloguePage * LOTS_PER_PAGE;
+  const tier = Math.floor(start / TIER_SIZE);
+  const [min, max] = TIERS_BY_MODE[mode][tier]!;
+  const band = catalogueRows(mode, tier);
+  const count = catalogueClears(mode);
+  const scores = platform.progress().bestScores;
+  heading("screen-h2", modeLabel(mode), w, "setup-h");
+  para(mode === "relax" ? T("Take your time. No move limit.") : T("Clear each lot within par plus two moves."), w, "text");
+  para(T("{done} of {total} lots cleared", { done: count, total: LOT_COUNT }), w, "tagline", "catalogue-count");
+  if (count < LOT_COUNT) button({ id: "catalogue-continue", text: T("Next uncleared lot"), style: "btn-primary", act: () => continueCatalogue(mode) }, w);
+  ui.row("catalogue-filter", () => {
+    const labels = Array.from({ length: TIERS }, (_, i) => T("Tier {n}", { n: i + 1 }));
+    const selected = ui.style({ width: Math.min(145, w * 0.45) }).id("catalogue-tier").select(T("Difficulty"), tier, labels);
+    if (selected !== tier) later(() => setCataloguePage(mode, selected * PAGES_PER_TIER));
+    para(T("Par {min}–{max} moves", { min, max }), Math.min(170, w * 0.45), "menu-meta");
+  }, { width: w, gap: 8, justify: "center", align: "center" });
+  ui.row("catalogue-find", () => {
+    const field = "catalogue-jump-field";
+    app.catalogueJump = ui.textField(field, app.catalogueJump, { maxChars: 4, width: 118, placeholder: T("Lot number") });
+    const target = Number(app.catalogueJump);
+    const valid = /^\d{1,4}$/.test(app.catalogueJump) && target >= 1 && target <= LOT_COUNT;
+    const jump = (): void => {
+      setCataloguePage(mode, Math.floor((target - 1) / LOTS_PER_PAGE));
+      app.catalogueJump = "";
+      ui.setFocus(`catalogue-lot-${target}`);
+    };
+    button({ id: "catalogue-jump", text: T("Find lot"), disabled: !valid, act: jump });
+    if (valid && ui.submitted(field) && fresh()) later(jump);
+  }, { width: w, gap: 8, justify: "center", align: "center" });
+  para(T("Lots {first}–{last}", { first: start + 1, last: start + LOTS_PER_PAGE }), w, "tagline", "catalogue-range");
+  const gap = 5;
+  const columns = w >= 525 ? 5 : w >= 340 ? 4 : 3;
+  const gridWidth = w - 10;
+  const width = (gridWidth - gap * (columns - 1)) / columns;
+  const inner = width - 16;
+  ui.grid("catalogue-lots", () => {
+    for (let i = start; i < start + LOTS_PER_PAGE; i++) {
+      const par = Number(band[i % TIER_SIZE]!.split(":")[0]);
+      const name = T("Lot {n}", { n: i + 1 });
+      const cleared = Boolean(scores[lotKey(mode, i)]);
+      const label = cleared ? `✓ ${name}` : name;
+      const id = `catalogue-lot-${i + 1}`;
+      const hit = ui.style(__l10nStyle("btn"), __l10nStyle({ width, padding: { start: 6, end: 6, top: 6, bottom: 6 } })).id(id).button(label, {
+        content: () => ui.column(id + "-face", () => {
+          para(label, inner, "text");
+          para(T("Par {n}", { n: par }), inner, "dim");
+        }, { width: inner, spacing: 0, align: "center" }),
+      });
+      if (hit && fresh()) later(() => startCatalogueLot(mode, i));
+    }
+  }, { columns, gap, width: gridWidth });
+  flow("catalogue-pages", [
+    { id: "catalogue-previous", text: T("Previous"), disabled: app.cataloguePage === 0, act: () => setCataloguePage(mode, app.cataloguePage - 1) },
+    { id: "catalogue-next", text: T("Next"), disabled: app.cataloguePage + 1 >= PAGE_COUNT, act: () => setCataloguePage(mode, app.cataloguePage + 1) },
+    { id: "btn-setup-back", text: T("Back"), style: "btn-ghost", act: toModes },
+  ], w);
+}
+
 // ------------------------------------------------------------------ the play screen (index.html #screen-game)
 function chips(): { id: string; text: string }[] {
   const s = app.session;
   if (!s) return [];
   const out = [
-    { id: "chip-mode", text: modeLabel(s.mode) + (s.entry.challenge ? ` · ${kindLabel(s.entry.challenge.kind)}` : "") },
+    { id: "chip-mode", text: s.entry.catalogueIndex !== undefined
+      ? `${modeLabel(s.mode)} · ${T("Lot {n}", { n: s.entry.catalogueIndex + 1 })}`
+      : modeLabel(s.mode) + (s.entry.challenge ? ` · ${kindLabel(s.entry.challenge.kind)}` : "") },
     { id: "chip-moves", text: T("Moves {n} / par {par}", { n: s.state.moves, par: s.entry.par }) },
-    { id: "chip-time", text: formatTime(s.activeSec) },
   ];
   const lim = s.entry.challenge;
-  if (lim && lim.moveLimit) out.push({ id: "chip-limit", text: T("Limit {n}", { n: lim.moveLimit }) });
+  if (!isCatalogue(s.mode)) out.push({ id: "chip-time", text: formatTime(s.activeSec) });
+  if (s.mode === "lot-challenge" && lim?.moveLimit) {
+    out.push({ id: "chip-limit", text: T("Moves left: {n}", { n: Math.max(0, lim.moveLimit - s.state.moves) }) });
+  } else if (lim && lim.moveLimit) out.push({ id: "chip-limit", text: T("Limit {n}", { n: lim.moveLimit }) });
   else if (lim && lim.timeLimit) out.push({ id: "chip-limit", text: T("Left {time}", { time: formatTime(Math.max(0, lim.timeLimit - Math.floor(s.activeSec))) }) });
   return out;
 }
@@ -548,6 +620,17 @@ function table(id: string, w: number, rows: string[][], numeric: boolean[], shar
 function resultsBody(w: number): void {
   const r = app.results, s = app.session;
   if (!r || !s) return;
+  if (isCatalogue(s.mode)) {
+    para(T("Lot {n}", { n: s.entry.catalogueIndex! + 1 }), w, "headline", "catalogue-result-lot");
+    para(r.won ? T("Moves {n} / par {par}", { n: r.moves, par: s.entry.par })
+      : T(r.loseReason || N("The lot stayed jammed.")), w, "text", "results-headline");
+    const actions: Btn[] = [];
+    if (r.won && s.entry.catalogueIndex! + 1 < LOT_COUNT) actions.push({ id: "btn-next", text: T("Next"), style: "btn-primary", act: nextRound });
+    actions.push({ id: "btn-retry", text: T("Retry"), style: r.won ? "btn" : "btn-primary", act: restartRound });
+    actions.push({ id: "btn-results-exit", text: T("Back to catalogue"), style: "btn-ghost", act: leaveRound });
+    flow("results-row", actions, w);
+    return;
+  }
   para(r.won ? T("Solved in {moves} moves and {time}.", { moves: r.moves, time: formatTime(r.secs) }) : T(r.loseReason || N("The lot stayed jammed.")), w, "headline", "results-headline");
   const rows: [string, number][] = [
     [N("Completion base"), r.sc.base], [N("Move efficiency"), r.sc.parBonus], [N("Time bonus"), r.sc.timeBonus],

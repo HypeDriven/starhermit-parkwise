@@ -71,6 +71,7 @@ let boardGroup: Group | null = null;
 interface View { mesh: Group; anim: { from: Vector3; to: Vector3; t: number } | null; shake: number; shakeBaseX: number }
 let views: View[] = [];
 let markerMeshes: Mesh[] = [];
+let hintedMove: Move | null = null;
 let selectRing: Mesh | null = null;
 let exitGate: Mesh<MeshLambertMaterial | MeshStandardMaterial> | null = null;
 let ambient: { chevrons: Mesh<MeshLambertMaterial | MeshStandardMaterial>[]; beacon: Mesh<MeshLambertMaterial | MeshStandardMaterial>; dust: Points | null } | null = null;
@@ -503,7 +504,10 @@ function syncVehicles(animate: boolean): void {
     if (view.shake && !view.anim) view.mesh.position.x = view.shakeBaseX;
     view.shake = 0;
     if (animate && !reducedMotion) {
-      view.anim = { from: view.mesh.position.clone().setY(0), to: new Vector3(p.x, 0, p.z), t: 0 };
+      const target = view.anim?.to ?? view.mesh.position;
+      if (p.x !== target.x || p.z !== target.z) {
+        view.anim = { from: view.mesh.position.clone().setY(0), to: new Vector3(p.x, 0, p.z), t: 0 };
+      }
     } else {
       view.mesh.position.set(p.x, view.mesh.position.y, p.z);
       view.anim = null;
@@ -547,13 +551,26 @@ function showMarkers(vIdx: number): void {
   if (!boardGroup) return;
   for (const mk of markersFor(vIdx)) {
     const p = cellToWorld(mk.x, mk.y);
-    const m = new Mesh(new CircleGeometry(0.3, 20), new MeshBasicMaterial({ color: 0x4dd0e1, transparent: true, opacity: 0.75, side: DoubleSide }));
+    const highlight = hintedMove?.v === mk.move.v && hintedMove.dir === mk.move.dir && hintedMove.dist === mk.move.dist;
+    const color = highlight ? 0xffd54f : 0x4dd0e1;
+    const m = new Mesh(new CircleGeometry(0.3, 20), new MeshBasicMaterial({ color, transparent: true, opacity: highlight ? 0.95 : 0.75, side: DoubleSide }));
     m.rotation.x = -PI / 2;
     m.position.set(p.x, 0.075, p.z);
     m.userData.move = mk.move;
     m.layers.set(LAYER_MARK);
     boardGroup.add(m);
     markerMeshes.push(m);
+    if (highlight) {
+      const ring = new Mesh(new RingGeometry(0.34, 0.45, 24), new MeshBasicMaterial({
+        color, side: DoubleSide, transparent: true, opacity: 0.98, depthTest: false, depthWrite: false,
+      }));
+      ring.rotation.x = -PI / 2;
+      ring.position.set(p.x, 0.085, p.z);
+      ring.renderOrder = 1;
+      ring.layers.set(LAYER_MARK);
+      boardGroup.add(ring);
+      markerMeshes.push(ring);
+    }
   }
 }
 
@@ -615,6 +632,7 @@ export function setRound(e: Entry | null, s: State | null, themeId: string): voi
   state = s;
   theme = Content.THEMES.find((t) => t.id === (themeId || e?.theme)) ?? Content.THEMES[0]!;
   over = false;
+  hintedMove = null;
   avRng = Rules.rng(1234);
   buildBoard();
 }
@@ -628,15 +646,20 @@ export function setTheme(themeId: string): void {
 /** The rules state moved on (a slide animates; undo and restarts too). */
 export function syncState(s: State, animate: boolean): void {
   state = s;
+  hintedMove = null;
   syncVehicles(animate);
 }
-export function setSelected(i: number, roundOver: boolean): void {
-  if (i === selected && roundOver === over) return;
+export function setSelected(i: number, roundOver: boolean, hint: Move | null = null): void {
+  if (i === selected && roundOver === over && hint === hintedMove) return;
   selected = i;
   over = roundOver;
+  hintedMove = hint;
   updateSelectionVisual();
 }
-export function setReducedMotion(on: boolean): void { reducedMotion = on; }
+export function setReducedMotion(on: boolean): void {
+  reducedMotion = on;
+  if (on) syncVehicles(false);
+}
 /** A blocked move: the vehicle jiggles. */
 export function flashInvalid(vIdx: number): void {
   const view = views[vIdx];
@@ -743,8 +766,13 @@ export function vehicleRect(v: Vehicle): ViewRect | null {
 }
 
 // ---------------------------------------------------------------- per frame
+const SLIDE_SECONDS = 0.16;
+export function stepSlides(dt: number): void {
+  for (const view of views) if (view.anim) view.anim.t += dt;
+}
+
 /** Each frame: the framing for the window and the playfield (window px), the slides, jiggles, lift, confetti and ambient motion. */
-export function update(dt: number, nowMs: number, w: number, h: number, rect: ViewRect): void {
+export function update(dt: number, nowMs: number, w: number, h: number, rect: ViewRect, rewind: number): void {
   const fk = `${w}x${h}:${Math.round(rect.x)}:${Math.round(rect.y)}:${Math.round(rect.width)}:${Math.round(rect.height)}`;
   if (w > 0 && h > 0 && rect.width > 0 && rect.height > 0 && fk !== frameKey) {
     frameKey = fk;
@@ -757,11 +785,11 @@ export function update(dt: number, nowMs: number, w: number, h: number, rect: Vi
   const sel = over ? -1 : selected;
   views.forEach((v, i) => {
     if (v.anim) {
-      v.anim.t += dt / 0.16;
+      const progress = Math.max(0, (v.anim.t - rewind) / SLIDE_SECONDS);
       const y = v.mesh.position.y;
-      if (v.anim.t >= 1) { v.mesh.position.set(v.anim.to.x, y, v.anim.to.z); v.anim = null; }
+      if (progress >= 1) { v.mesh.position.set(v.anim.to.x, y, v.anim.to.z); v.anim = null; }
       else {
-        const e = 1 - Math.pow(1 - v.anim.t, 3);
+        const e = 1 - Math.pow(1 - progress, 3);
         v.mesh.position.copy(v.anim.from).lerp(v.anim.to, e).setY(y);
       }
     }

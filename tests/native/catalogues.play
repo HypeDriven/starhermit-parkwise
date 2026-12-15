@@ -1,0 +1,27 @@
+# Portrait guest: clear the first Relax lot and open the independent Challenge catalogue.
+# viewport 390x844
+ready
+until 360 =Relax
+touch =Relax
+until 160 =Lot 1
+touch =Lot 1
+until 220 =upright car 1 at column 4, row 2
+touch =upright car 1 at column 4, row 2
+until 90 =Slide the upright car 1 to column 4, row 1
+touch =Slide the upright car 1 to column 4, row 1
+frames 18
+touch =red car at column 1, row 3 (target)
+until 90 =Slide the red car to column 5, row 3
+touch =Slide the red car to column 5, row 3
+until 260 =Lot cleared!
+expect Moves 2 / par 2
+save relax-first-clear
+touch =Back to catalogue
+until 120 1 of 9000 lots cleared
+touch =Back
+until 160 Choose a mode
+touch =Challenge catalogue
+until 160 =Lot 1
+touch =Lot 1
+until 220 Moves left: 5
+save first-challenge

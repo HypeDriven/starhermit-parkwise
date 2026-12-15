@@ -19,7 +19,7 @@ export interface Score { base: number; parBonus: number; timeBonus: number; hint
 export interface Challenge { kind: "move-limit" | "speed" | "no-hint"; moveLimit: number | null; timeLimit: number | null; noHint: boolean }
 export interface Entry {
   id: string; version: number; seed: number; level: Level; par: number; mechanics: string[]; tutorial: boolean; theme: string;
-  mastery: boolean; day?: string; challenge?: Challenge;
+  mastery: boolean; day?: string; challenge?: Challenge; catalogueIndex?: number;
 }
 export interface Theme {
   id: string; name: string; sky: number; fog: number; ground: number; slab: number; line: number; parapet: number; key: number; target: number; palette: number[];

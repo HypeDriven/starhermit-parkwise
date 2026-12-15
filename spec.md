@@ -1,7 +1,7 @@
 # Parkwise — Game Specification
 
 **Genre:** sliding-block parking puzzle · **Players:** 1 (asynchronous leaderboard) · **Platform:** a StarHermit engine script game
-(engine 1.55.0, host API 1.55), played natively by the StarHermit client and in browsers by the engine's web runtime.
+(engine 1.62.0, host API 1.62), played natively by the StarHermit client and in browsers by the engine's web runtime.
 
 Parkwise is a rooftop parking diorama: slide cars and vans along the way they face until the red car can drive out through the
 glowing exit gate on the right edge of the lot.
@@ -28,6 +28,8 @@ glowing exit gate on the right edge of the lot.
 - **Daily** — one lot per UTC day (seeded by the date); the day follows the StarHermit server clock when it answered, else the
   device's UTC date.
 - **Practice** — Easy / Medium / Hard generated lots; Next deals the next lot of the difficulty, unranked.
+- **Relax** — 9,000 fixed lots in five shortest-route tiers. There is no timer or move cap.
+- **Challenge catalogue** — 9,000 separate lots in five tiers. The red car must reach the gate within par plus two slides. A slide that spends the last move and reaches the gate clears the lot.
 - **Challenge** — six constrained lots from the mastery band: a move limit (par + 2), a 45 s speed target ("Time ran out"), or
   no hints.
 - **Score chase** — five fixed seeds (Journey stages 6, 13, 20, 27, 34).
@@ -46,8 +48,9 @@ wins in a row), Rooftop veteran (a mastery stage), Commuter (50 wins).
 - **Title** — the dusk sky with its rooftop skyline: Play, Daily challenge, Journey (resumes the furthest unlocked stage),
   Settings, How to play, Sign in with StarHermit (signed out) / Invite a friend (signed in), and the profile line (local
   profile, or the player's name with the cloud-sync state).
-- **Choose a mode** — the six modes with their description and status (ranked, stage n of 40, Daily done/new); **setup** lists
+- **Choose a mode** — modes with their description and status (ranked, stage n of 40, Daily done/new); **setup** lists
   the mode's lessons, stages (stars, locks), difficulties, challenges or seeds. Back / Escape steps back.
+- **Catalogues** — both open independently from the title or modes. The numbered grid shows par and saved clears. Players can find any lot by number, browse by difficulty, or continue with the first uncleared lot. Each catalogue remembers its own last range on the device. Catalogue plays are unranked and keep their own clear records.
 - **Play** — the status bar (mode, Moves n / par, time, the challenge's limit chip, II Pause); the lot; the tray (Undo, Hint,
   Restart; mirrored with the left-handed tray). Wide windows (≥ 1024 logical px) show the Objective / Progress / Vehicles rail
   on the left (the vehicles as buttons: the screen-reader board model) and the Actions (with their keys) / Session rail on the
@@ -136,9 +139,11 @@ The string tables include complete regional variants for `fr-BE`, `de-BE`, `en-S
 
 <!-- regional-localization:end -->
 
-## Engine 1.55.0
+## Engine 1.62.0
 
-Browser play uses the StarHermit 1.55.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
+Browser play uses the StarHermit 1.62.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
+
+The startup progress bar tracks the interface and sound files before opening the title. Slides follow the fixed-step clock, with render interpolation for smooth motion between steps and immediate positioning when reduced motion is enabled.
 
 The help screen replays through retained native UI while its contents, options, layout and key bindings are unchanged.
 
@@ -152,4 +157,4 @@ Higher graphics tiers use native per-object motion blur for moving pieces and ef
 
 On engine 1.53.0 and later, browser play through WebGL 2 compiles a frame's shader programs together and holds that frame until they are linked, blends skinned meshes in one pass, reuses the window pass's depth, and uses a hardware WebGL 2 context when WebGPU's adapter is software.
 
-On engine 1.55.0 (host API minor 55), slow devices get the engine's resolution and quality budget at the lowest graphics levels.
+From engine 1.55.0 onward, slow devices get the engine's resolution and quality budget at the lowest graphics levels.

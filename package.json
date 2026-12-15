@@ -5,7 +5,7 @@
   "description": "Parkwise — a rooftop sliding-block parking puzzle on the StarHermit engine.",
   "scripts": {
     "test": "npm run test:unit && npm run test:native",
-    "test:unit": "node --test tests/rules.test.js tests/content.test.js tests/levels.test.js tests/progress.test.js tests/i18n.test.js tests/server.test.js",
+    "test:unit": "node --test tests/rules.test.js tests/content.test.js tests/levels.test.js tests/catalogues.test.js tests/progress.test.js tests/i18n.test.js tests/server.test.js",
     "test:native": "node tests/native.mjs",
     "test:browser": "node tools/browser-play.mjs .",
     "package": "node tools/package-web.mjs",

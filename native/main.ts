@@ -20,11 +20,15 @@ import { withLanguageRender as __l10nRender } from "./l10n/menu.ts";
 // game, a hidden window and slow frames never move it and play scripts
 // replay exactly.
 import "./classic.ts";
-import { clipboard, frame, levelSettings, onFixedUpdate, onPreferencesChange, onRender, onResume, onStart, onSuspend, onUpdate, preferences, setFixedRate, setTargetFps } from "starhermit:engine";
+import { clipboard, files, frame, levelSettings, onFixedUpdate, onPreferencesChange, onRender, onResume, onStart, onSuspend, onUpdate, preferences, setFixedRate, setReady, setTargetFps } from "starhermit:engine";
 import { onAction, onPointerButton, onPointerMove, onTouch, primaryPointer } from "starhermit:input";
 import * as ui from "starhermit:ui";
 import { onSessionEnded, requestSignIn } from "starhermit:platform";
 import { Content, Rules, type Entry, type Move, type Score, type State } from "./classic.ts";
+import {
+  catalogueLot, isCatalogue, LOT_COUNT, LOTS_PER_PAGE, lotKey, PAGE_COUNT, readCataloguePage, writeCataloguePage,
+  type CatalogueMode,
+} from "./catalogue.ts";
 import * as audio from "./audio.ts";
 import { N, S, T, kindLabel, modeLabel, vehicleName } from "./i18n.ts";
 import * as platform from "./platform.ts";
@@ -48,6 +52,8 @@ export const app = {
   /** main.js appState for the round: active ⇄ paused → resolving → results. */
   phase: "none" as "none" | "active" | "paused" | "resolving" | "results",
   setupMode: "",
+  cataloguePage: 0,
+  catalogueJump: "",
   /** The open overlays, top last (the old .overlay dialogs). */
   overlays: [] as Overlay[],
   /** Frame the top overlay or page opened on (the press that opened it must not also act on it). */
@@ -118,12 +124,23 @@ export function closeTop(): void {
 export function closeAll(): void { app.overlays = []; opened(null); }
 export function toTitle(): void { cancelPending(); closeAll(); setPage("title", "btn-play"); }
 export function toModes(): void { cancelPending(); setPage("modes"); }
-export function openSetup(mode: string): void { app.setupMode = mode; cancelPending(); setPage("setup"); announce(T("{mode} setup", { mode: modeLabel(mode) })); }
+export function openSetup(mode: string): void {
+  app.setupMode = mode;
+  if (isCatalogue(mode)) {
+    app.cataloguePage = readCataloguePage(mode);
+    app.catalogueJump = "";
+  }
+  cancelPending();
+  setPage("setup");
+  announce(T("{mode} setup", { mode: modeLabel(mode) }));
+}
 function cancelPending(): void { app.preparing?.cancel(); app.preparing = null; }
 
 // ------------------------------------------------------------------ the session (main.js newSession / executeMove / undoMove / requestHint / endRound)
 export const MODES = [
   { id: "learn", title: N("Learn"), desc: N("Interactive lessons — one rule at a time. Unranked."), ranked: false },
+  { id: "relax", title: N("Relax"), desc: N("Take your time. No move limit."), ranked: false },
+  { id: "lot-challenge", title: N("Challenge catalogue"), desc: N("Clear each lot within par plus two moves."), ranked: false },
   { id: "journey", title: N("Journey"), desc: N("{n} authored stages with mastery checks. Progress saved."), ranked: true },
   { id: "daily", title: N("Daily"), desc: N("One shared lot per UTC day. Ranked, validated on the server."), ranked: true },
   { id: "practice", title: N("Practice"), desc: N("Pick a difficulty, unlimited retry and undo. Unranked."), ranked: false },
@@ -139,6 +156,38 @@ export const ACHIEVEMENTS: Record<string, string> = {
   long_term: N("Commuter — 50 career wins"),
 };
 function boardKey(mode: string, e: Entry): string { return `${mode}:${e.day || e.seed}`; }
+
+let recordedScores: Record<string, number> | null = null;
+const catalogueCounts = new Map<CatalogueMode, number>();
+export function catalogueClears(mode: CatalogueMode): number {
+  const scores = platform.progress().bestScores;
+  if (recordedScores !== scores) { catalogueCounts.clear(); recordedScores = scores; }
+  const cached = catalogueCounts.get(mode);
+  if (cached !== undefined) return cached;
+  const clears = Object.keys(scores).filter((key) => key.startsWith(`${mode}:`)).length;
+  catalogueCounts.set(mode, clears);
+  return clears;
+}
+
+export function setCataloguePage(mode: CatalogueMode, page: number): void {
+  if (!Number.isInteger(page) || page < 0 || page >= PAGE_COUNT || page === app.cataloguePage) return;
+  app.cataloguePage = page;
+  writeCataloguePage(mode, page);
+}
+
+export function startCatalogueLot(mode: CatalogueMode, index: number): void {
+  const entry = catalogueLot(mode, index);
+  if (!entry) return;
+  setCataloguePage(mode, Math.floor(index / LOTS_PER_PAGE));
+  beginRound(mode, entry, T("Lot {n}", { n: index + 1 }));
+}
+
+export function continueCatalogue(mode: CatalogueMode): void {
+  const scores = platform.progress().bestScores;
+  for (let i = 0; i < LOT_COUNT; i++) {
+    if (!scores[lotKey(mode, i)]) { startCatalogueLot(mode, i); return; }
+  }
+}
 
 function themeId(): string { return platform.options.theme; }
 function newSession(mode: string, entry: Entry, carry: Session | null): void {
@@ -169,6 +218,7 @@ export function beginRound(mode: string, entry: Entry, reason: string, carry: Se
   closeAll();
   app.phase = "active";
   app.results = null;
+  app.caption = null;
   app.lb = null;
   setPage("game");
   audio.setPlaying(true);
@@ -199,7 +249,9 @@ export function executeMove(vIdx: number, dir: number, dist: number, actionId?: 
   render.syncState(s.state, true);
   if (Rules.isWin(s.state)) { endRound(true, null); return true; }
   const lim = s.entry.challenge;
-  if (lim && lim.moveLimit && s.state.moves > lim.moveLimit) { endRound(false, N("Move limit reached")); return true; }
+  if (lim?.moveLimit && s.state.moves >= lim.moveLimit + (s.mode === "lot-challenge" ? 0 : 1)) {
+    endRound(false, N("Move limit reached"));
+  }
   return true;
 }
 export function undoMove(): boolean {
@@ -237,10 +289,16 @@ function showHint(s: Session, move: Move | null): void {
   s.hintsUsed++;
   const v = s.state.vehicles[move.v]!;
   sfx("hint");
-  const way = move.dir > 0 ? (v.ori === "h" ? N("right") : N("down")) : (v.ori === "h" ? N("left") : N("up"));
-  announce(T("Hint: try moving the {vehicle} {dir}.", { vehicle: vehicleName(v), dir: T(way) }));
+  if (isCatalogue(s.mode)) {
+    const c = v.x + 1 + (v.ori === "h" ? move.dir * move.dist : 0);
+    const r = v.y + 1 + (v.ori === "v" ? move.dir * move.dist : 0);
+    announce(T("Slide the {vehicle} to column {c}, row {r}", { vehicle: vehicleName(v), c, r }));
+  } else {
+    const way = move.dir > 0 ? (v.ori === "h" ? N("right") : N("down")) : (v.ori === "h" ? N("left") : N("up"));
+    announce(T("Hint: try moving the {vehicle} {dir}.", { vehicle: vehicleName(v), dir: T(way) }));
+  }
   s.selected = move.v;
-  render.setSelected(move.v, false);
+  render.setSelected(move.v, false, move);
 }
 export function selectVehicle(i: number): void {
   const s = app.session;
@@ -284,6 +342,7 @@ function endRound(won: boolean, loseReason: string | null): void {
   if (won) {
     sfx("win");
     const bk = boardKey(s.mode, s.entry);
+    if (isCatalogue(s.mode)) catalogueCounts.delete(s.mode);
     if (!p.bestScores[bk] || sc.total > p.bestScores[bk]!) p.bestScores[bk] = sc.total;
     p.wins++;
     p.winStreak++;
@@ -320,8 +379,9 @@ function showResults(): void {
     app.lb = "posting";
     void platform.postScore(r.sc.total).then((res) => { if (app.session === s) { app.lb = res; loadBoard(s); } });
   } else if (ranked && platform.signedIn()) loadBoard(s);
-  openOverlay("results", r.won ? "btn-next" : "btn-retry");
-  announce(`${r.won ? T("Lot cleared!") : T("Round over")} ${T("Total")} ${r.sc.total}.`);
+  openOverlay("results", r.won && (s.entry.catalogueIndex === undefined || s.entry.catalogueIndex + 1 < LOT_COUNT) ? "btn-next" : "btn-retry");
+  announce(isCatalogue(s.mode) ? (r.won ? T("Lot cleared!") : T("Round over"))
+    : `${r.won ? T("Lot cleared!") : T("Round over")} ${T("Total")} ${r.sc.total}.`);
 }
 function loadBoard(s: Session): void {
   app.board = undefined;
@@ -392,10 +452,13 @@ export function nextRound(): void {
   } else if (s.mode === "learn") {
     const i = Content.TUTORIALS.findIndex((t) => t.id === s.entry.id);
     if (i >= 0 && i + 1 < Content.TUTORIALS.length) startLearn(i + 1); else leaveRound();
+  } else if (isCatalogue(s.mode) && s.entry.catalogueIndex !== undefined && s.entry.catalogueIndex + 1 < LOT_COUNT) {
+    startCatalogueLot(s.mode, s.entry.catalogueIndex + 1);
   } else if (s.mode === "practice") startPractice(s.practiceTier, s.practiceAttempt + 1);
   else leaveRound();
 }
 export function leaveRound(): void {
+  const mode = app.session?.mode;
   closeAll();
   audio.setPlaying(false);
   app.session = null;
@@ -403,8 +466,11 @@ export function leaveRound(): void {
   app.hintPending?.cancel();
   app.hintPending = null;
   render.setRound(null, null, themeId());
-  setPage("modes");
-  announce(T("Choose a mode."));
+  if (mode && isCatalogue(mode)) openSetup(mode);
+  else {
+    setPage("modes");
+    announce(T("Choose a mode."));
+  }
 }
 
 // ------------------------------------------------------------------ pause
@@ -436,9 +502,12 @@ export const account = {
 
 // ------------------------------------------------------------------ the clock
 let hidden = false;
+const FIXED_RATE = 60;
+const slidesRun = (): boolean => !hidden && (app.phase === "active" || app.phase === "resolving");
 onFixedUpdate((dt) => {
   const s = app.session;
   if (!s || hidden) return;
+  if (slidesRun()) render.stepSlides(dt);
   if (app.phase === "active" && !s.over && !app.overlays.length) {
     s.activeSec += dt;
     const lim = s.entry.challenge;
@@ -537,9 +606,16 @@ function applyLook(): void {
   render.applyLook(lookFor(levelSettings(f.level)));
 }
 
-onStart(() => {
+let loadingProgress: number | null = 0;
+onStart(async () => {
+  setReady(false, { label: "Parkwise" });
+  const clips = files.list("sfx").filter(name => name.endsWith(".opus"))
+    .map(name => name.startsWith("sfx/") ? name : `sfx/${name}`);
+  await files.fetch(["assets/ui-style.json", "sfx/manifest.json", ...clips], ({loadedBytes, totalBytes}) => {
+    loadingProgress = totalBytes > 0 ? loadedBytes / totalBytes : 1;
+  });
   showCursor();
-  setFixedRate(60);
+  setFixedRate(FIXED_RATE);
   initStyles();
   platform.initPlatform();
   audio.loadSfx();
@@ -547,6 +623,8 @@ onStart(() => {
   render.setReducedMotion(preferences().reducedMotion);
   applyLook();
   setPage("title", "btn-play");
+  loadingProgress = null;
+  setReady(true);
 });
 onPreferencesChange((p) => render.setReducedMotion(p.reducedMotion));
 platform.onOptionsChange(() => render.setTheme(platform.options.theme));
@@ -584,13 +662,22 @@ onUpdate((dt) => {
 const pending: (() => void)[] = [];
 /** A widget's press, run once the frame's UI is built (state changes mid-build would break later widgets). */
 export function later(fn: () => void): void { pending.push(fn); }
-onRender(__l10nRender(() => {
+onRender(__l10nRender((alpha) => {
+  if (loadingProgress !== null) {
+    const progress = loadingProgress;
+    ui.place("loading", "center", () => ui.column("loading-content", () => {
+      ui.heading("Parkwise");
+      ui.progress(progress, 200);
+    }, { spacing: 8, align: "center" }));
+    return;
+  }
   hudRects.length = 0;
   drawScreens();
   for (const fn of pending.splice(0)) fn();
   pointerInput();
   const f = frame();
-  render.update(frameDt, f.time * 1000, f.width, f.height, view);
+  const rewind = slidesRun() ? (1 - alpha) / FIXED_RATE : 0;
+  render.update(frameDt, f.time * 1000, f.width, f.height, view, rewind);
 }));
 
 // localization-runtime:menu

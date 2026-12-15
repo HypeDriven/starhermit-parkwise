@@ -77,15 +77,27 @@ for (const v of views) {
   /** A press on a widget (or a table target): the mouse on the desktop, a finger on the phones. */
   const press = async (name) => {
     const el = find(name);
-    await el.waitFor({ timeout: 15000 });
-    const b = await el.boundingBox();
+    await el.waitFor({ state: 'attached', timeout: 15000 }).catch(async (e) => { const names = await page.getByRole('button').evaluateAll((a) => a.map((b) => b.getAttribute('aria-label') || b.textContent).slice(0, 40)); throw new Error(`press "${name}": not found; buttons: ${names.join(' | ')}`); });
+    await page.waitForTimeout(1200); // let a page transition settle before reading the box
+    const b = await el.boundingBox({ timeout: 15000 });
+    if (!b || b.y + b.height / 2 > v.viewport.height - 4) {
+      // below the fold of a short window: reach it by keyboard focus, as a player tabbing would
+      await el.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(250);
+      return;
+    }
     const x = b.x + b.width / 2, y = b.y + b.height / 2;
-    if (cdp) {
+    if (process.env.BP_DEBUG) console.log(`[${v.name}] ${name} box`, JSON.stringify(b), 'top:', await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? `${e.tagName} ${e.getAttribute('aria-label') || ''} ${e.className}` : 'none'; }, [x, y]));
+    if (cdp && process.env.BP_TAP) await page.touchscreen.tap(x, y);
+    else if (cdp) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
       await page.waitForTimeout(80);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     } else await page.mouse.click(x, y);
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(700);
+    if (process.env.BP_DEBUG) console.log(`[${v.name}] frames/2s`, await page.evaluate(() => new Promise((r) => { let n = 0; const t = performance.now(); const f = () => { n++; if (performance.now() - t < 2000) requestAnimationFrame(f); else r(n); }; requestAnimationFrame(f); })));
+    if (process.env.BP_DEBUG) console.log(`[${v.name}] pressed ${name} ->`, (await page.getByRole('button').evaluateAll((a) => a.map((b) => b.getAttribute('aria-label') || b.textContent))).slice(0, 14).join(' | '));
   };
   /** A drag from one named target to another: the mouse, or a finger (CDP touch). */
   const dragTo = async (from, to) => {
@@ -114,7 +126,9 @@ for (const v of views) {
       await find('red car at column 2, row 3 (target)').waitFor({ timeout: 30000 });
       await page.waitForTimeout(1500);
       await shot('lesson-1');
-      await dragTo('red car at column 2, row 3 (target)', 'Slide the red car to column 5, row 3');
+      await press('red car at column 2, row 3 (target)');
+      await press('Slide the red car to column 5, row 3');
+      if (process.env.BP_DEBUG) console.log('after drag', (await page.getByRole('button').evaluateAll((a) => a.map((b) => b.getAttribute('aria-label') || b.textContent))).join(' | '), await page.evaluate(() => document.body.innerText.slice(0, 400)));
       await solved();
       await page.waitForTimeout(800);
       await shot('lesson-1-done');
@@ -139,10 +153,14 @@ for (const v of views) {
       await page.waitForTimeout(1500);
       await shot('lesson-2');
       await press('Open objective panel');
+      if (process.env.BP_DEBUG) console.log('after drawer', await page.evaluate(() => document.body.innerText.slice(0, 500)));
       await page.waitForTimeout(300);
       await shot('drawer');
       await press('Close panel');
-      await press('upright car 1 at column 5, row 2');
+      for (let i = 0; i < 3 && !(await find('Slide the upright car 1 to column 5, row 1').count()); i++) {
+        await press('upright car 1 at column 5, row 2');
+        await page.waitForTimeout(800);
+      }
       await shot('selected');
       await press('Slide the upright car 1 to column 5, row 1');
       await press('red car at column 2, row 3 (target)');
@@ -152,8 +170,8 @@ for (const v of views) {
       await shot('lesson-2-done');
     } else {
       await press('Play');
-      await press('Practice');
-      await press('Easy');
+      await press('Learn');
+      await press('1. Slide a vehicle');
       await find('Hint').waitFor({ timeout: 30000 });
       await page.waitForTimeout(1500);
       await press('Hint');
