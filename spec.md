@@ -1,7 +1,7 @@
 # Parkwise — Game Specification
 
 **Genre:** sliding-block parking puzzle · **Players:** 1 (asynchronous leaderboard) · **Platform:** a StarHermit engine script game
-(engine 1.62.0, host API 1.62), played natively by the StarHermit client and in browsers by the engine's web runtime.
+(engine 1.71.0, host API 1.70), played natively by the StarHermit client and in browsers by the engine's web runtime.
 
 Parkwise is a rooftop parking diorama: slide cars and vans along the way they face until the red car can drive out through the
 glowing exit gate on the right edge of the lot.
@@ -139,9 +139,9 @@ The string tables include complete regional variants for `fr-BE`, `de-BE`, `en-S
 
 <!-- regional-localization:end -->
 
-## Engine 1.62.0
+## Engine 1.71.0
 
-Browser play uses the StarHermit 1.62.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
+Browser play uses the StarHermit 1.71.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
 
 The startup progress bar tracks the interface and sound files before opening the title. Slides follow the fixed-step clock, with render interpolation for smooth motion between steps and immediate positioning when reduced motion is enabled.
 
